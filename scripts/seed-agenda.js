@@ -30,7 +30,7 @@ async function main() {
   await prisma.queueEntry.create({
     data: {
       establishmentId: est.id,
-      customerPhone: '556298341670',
+      customerPhone: process.env.TEST_PHONE,
       customerName: 'Teste Interesse',
       status: 'WAITING',
       desiredDate: desired,

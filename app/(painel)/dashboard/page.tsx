@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getPosition } from "@/lib/queue";
 import ListaFila from "@/components/ListaFila";
 import TopBar from "@/components/TopBar";
+import Agenda from "@/components/Agenda";
 
 export default async function DashboardPage() {
   const session = await auth();
@@ -46,6 +47,8 @@ export default async function DashboardPage() {
             establishmentId={session.user.establishmentId}
           />
         </div>
+        <Agenda />
+
 
         <ListaFila
           initialEntries={entriesWithPosition}
