@@ -9,9 +9,32 @@
 // fazer JSON.parse — nunca use request.json() diretamente aqui.
 
 import { NextRequest, NextResponse } from "next/server";
-import { verifyWebhookSignature, parseIncomingMessages } from "@/lib/whatsapp";
+import {
+  verifyWebhookSignature,
+  parseIncomingMessages,
+  sendWhatsAppMessage,
+  sendWhatsAppButtons,
+} from "@/lib/whatsapp";
 import { enterQueue, confirmNotifiedEntryByPhone, isConfirmationText, claimOfferedSlotByPhone } from "@/lib/queue";
 import { prisma } from "@/lib/prisma";
+function saudacao(): string {
+  const hora = Number(
+    new Intl.DateTimeFormat("pt-BR", {
+      hour: "numeric",
+      hourCycle: "h23",
+      timeZone: "America/Sao_Paulo",
+    }).format(new Date())
+  );
+  if (hora < 12) return "Bom dia";
+  if (hora < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
+const MENU_BOTOES = [
+  { id: "menu:agendar", title: "Agendar horário" },
+  { id: "menu:avisar", title: "Ser avisado" },
+  { id: "menu:ajuda", title: "Falar c/ atendente" },
+];
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
 
@@ -84,12 +107,6 @@ export async function POST(request: NextRequest) {
   const messages = parseIncomingMessages(payload);
   for (const message of messages) {
     try {
-      // Toque em botão/lista: por enquanto só registra no log e não enfileira.
-      if (message.interactiveId) {
-        console.log(`[webhook] clique: ${message.interactiveId} (final ${message.from.slice(-4)})`);
-        continue;
-      }
-
       // Cada número da Meta pertence a UM estabelecimento (whatsappPhoneId é @unique).
       const establishment = await prisma.establishment.findUnique({
         where: { whatsappPhoneId: message.phoneNumberId },
@@ -100,12 +117,20 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      // Se o texto parece uma confirmação ("sim", "confirmo", etc.) e existe
-      // uma entrada NOTIFIED esperando resposta desse telefone, trata como
-      // confirmação de horário e NÃO entra na fila de novo. Se não havia
-      // nada pra confirmar (ex: "sim" fora de contexto), cai no fluxo normal.
+      // Toque em botão/lista: por enquanto só responde que a etapa está em construção.
+      if (message.interactiveId) {
+        console.log(`[webhook] clique: ${message.interactiveId} (final ${message.from.slice(-4)})`);
+        await sendWhatsAppMessage(
+          message.phoneNumberId,
+          message.from,
+          `Recebi a sua escolha: ${message.text}. Essa etapa ainda está em construção. Mande "oi" para ver o menu de novo.`
+        );
+        continue;
+      }
+
+      // "sim" para uma vaga oferecida ou para uma entrada já chamada.
       if (isConfirmationText(message.text)) {
-                const handled = await claimOfferedSlotByPhone(establishment.id, message.from);
+        const handled = await claimOfferedSlotByPhone(establishment.id, message.from);
         if (handled) continue;
         const confirmResult = await confirmNotifiedEntryByPhone(establishment.id, message.from);
         if (confirmResult) {
@@ -113,14 +138,13 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Regra inicial simples: qualquer outra mensagem de texto entra na fila.
-      // Ajuste esse gatilho depois (ex: só entra se mandar "oi"/"entrar",
-      // ou perguntar antes qual serviço o cliente quer).
-      await enterQueue({
-        establishmentId: establishment.id,
-        customerPhone: message.from,
-        customerName: message.name,
-      });
+      // Qualquer outro texto: manda a saudação com o menu de botões.
+      await sendWhatsAppButtons(
+        message.phoneNumberId,
+        message.from,
+        `${saudacao()}! Como posso ajudar?`,
+        MENU_BOTOES
+      );
     } catch (err) {
       console.error("Erro ao processar mensagem do WhatsApp:", err);
       // Não interrompe o loop nem retorna erro pra Meta — ela reenviaria a

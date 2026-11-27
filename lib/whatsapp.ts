@@ -56,6 +56,44 @@ export async function sendWhatsAppMessage(phoneNumberId: string, to: string, tex
 
   return res.json();
 }
+export async function sendWhatsAppButtons(
+  phoneNumberId: string,
+  to: string,
+  bodyText: string,
+  buttons: { id: string; title: string }[]
+) {
+  const token = getEnv("WHATSAPP_TOKEN");
+
+  const res = await fetch(graphUrl(`${phoneNumberId}/messages`), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to,
+      type: "interactive",
+      interactive: {
+        type: "button",
+        body: { text: bodyText },
+        action: {
+          buttons: buttons.map((b) => ({
+            type: "reply",
+            reply: { id: b.id, title: b.title },
+          })),
+        },
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const errorBody = await res.text();
+    throw new Error(`Falha ao enviar botões WhatsApp: ${res.status} ${errorBody}`);
+  }
+
+  return res.json();
+}
 
 /**
  * Envia uma mensagem de template aprovado (necessário para iniciar conversa
