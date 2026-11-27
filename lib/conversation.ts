@@ -11,11 +11,19 @@ import {
 } from "@/lib/whatsapp";
 
 const FUSO_PADRAO = "America/Sao_Paulo";
-// Próximo passo: estes valores viram configuração de cada estabelecimento.
-const MAX_AVISOS_POR_TELEFONE = 3;
-const MAX_AGENDAMENTOS_POR_TELEFONE = 3;
-const DURACAO_PADRAO_MIN = 30;
-const DIAS_NA_LISTA = 7;
+export type ConfigSalao = {
+  durationMins: number; // duração padrão de cada atendimento
+  maxAvisos: number; // pedidos de aviso ativos por telefone
+  maxAgendamentos: number; // agendamentos futuros por telefone
+  windowDays: number; // quantos dias à frente a agenda aceita
+};
+
+export const CONFIG_PADRAO: ConfigSalao = {
+  durationMins: 30,
+  maxAvisos: 3,
+  maxAgendamentos: 3,
+  windowDays: 7,
+};
 const MAX_LINHAS_LISTA = 10; // limite da lista do WhatsApp
 
 // ---------- utilitários de data (sempre no fuso do estabelecimento) ----------
@@ -142,7 +150,8 @@ export async function enviarMenu(phoneNumberId: string, to: string, timezone?: s
 function proximosDias(qtd: number, prefix: string, tz: string, diasAbertos?: Set<number>) {
   const dias: { id: string; title: string }[] = [];
   const vistos = new Set<string>();
-  for (let i = 1; i <= 21 && dias.length < qtd; i++) {
+    // qtd = quantos dias à frente a agenda aceita; a lista do WhatsApp mostra no máximo 10.
+  for (let i = 1; i <= qtd && dias.length < MAX_LINHAS_LISTA; i++) {
     const d = new Date(Date.now() + i * 24 * 60 * 60 * 1000);
     const iso = dataISO(d, tz);
     if (vistos.has(iso)) continue;
@@ -189,6 +198,7 @@ async function ocupacoesDoPeriodo(establishmentId: string, inicio: Date, fim: Da
 type Contexto = {
   establishmentId: string;
   timezone?: string | null;
+  config?: Partial<ConfigSalao>;
   phoneNumberId: string;
   from: string;
   name?: string;
@@ -200,6 +210,7 @@ type Contexto = {
 export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
   const { establishmentId, phoneNumberId, from, name, interactiveId, title } = ctx;
   const tz = fusoValido(ctx.timezone);
+  const cfg: ConfigSalao = { ...CONFIG_PADRAO, ...ctx.config };
   const responder = (texto: string) => sendWhatsAppMessage(phoneNumberId, from, texto);
 
   if (interactiveId === "menu:voltar") {
@@ -216,7 +227,7 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
       from,
       "Para qual dia você quer ser avisado se um horário vagar?",
       "Escolher o dia",
-      proximosDias(DIAS_NA_LISTA, "avisar", tz),
+      proximosDias(cfg.windowDays, "avisar", tz),
       "Próximos dias"
     );
     return true;
@@ -324,8 +335,8 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
         desiredDate: { not: null },
       },
     });
-    if (total >= MAX_AVISOS_POR_TELEFONE) {
-      await responder(`Você já está em ${MAX_AVISOS_POR_TELEFONE} listas de aviso, que é o limite por enquanto.`);
+    if (total >= cfg.maxAvisos) {
+      await responder(`Você já está em ${cfg.maxAvisos} listas de aviso, que é o limite por enquanto.`);
       return true;
     }
 
@@ -355,7 +366,7 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
       return true;
     }
     const dias = proximosDias(
-      DIAS_NA_LISTA,
+      cfg.windowDays,
       "agendar",
       tz,
       new Set(horarios.map((h) => h.weekday))
@@ -400,10 +411,10 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
 
     const agora = new Date();
     const livres: Date[] = [];
-    for (let m = abre; m + DURACAO_PADRAO_MIN <= fecha; m += DURACAO_PADRAO_MIN) {
+    for (let m = abre; m + cfg.durationMins <= fecha; m += cfg.durationMins) {
       const ini = dataHoraNoFuso(dia, m, tz);
       if (ini <= agora) continue;
-      const fim = new Date(ini.getTime() + DURACAO_PADRAO_MIN * 60 * 1000);
+      const fim = new Date(ini.getTime() + cfg.durationMins * 60 * 1000);
       if (!ocupacoes.some((o) => sobrepoe(ini, fim, o.startsAt, o.endsAt))) {
         livres.push(ini);
       }
@@ -467,7 +478,7 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
       await responder("Esse horário não é mais válido. Mande \"oi\" para ver o menu.");
       return true;
     }
-    const endsAt = new Date(startsAt.getTime() + DURACAO_PADRAO_MIN * 60 * 1000);
+    const endsAt = new Date(startsAt.getTime() + cfg.durationMins * 60 * 1000);
 
     // Confere de novo, no último instante, se o horário está dentro do expediente.
     const dia = dataISO(startsAt, tz);
@@ -479,7 +490,7 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
     const minutoInicio = minutosDe(formatarHora(startsAt, tz));
     if (
       abre === null || fecha === null || minutoInicio === null ||
-      minutoInicio < abre || minutoInicio + DURACAO_PADRAO_MIN > fecha
+      minutoInicio < abre || minutoInicio + cfg.durationMins > fecha
     ) {
       await responder("Esse horário está fora do expediente. Mande \"oi\" para ver o menu.");
       return true;
@@ -500,8 +511,8 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
         startsAt: { gt: new Date() },
       },
     });
-    if (futuros >= MAX_AGENDAMENTOS_POR_TELEFONE) {
-      await responder(`Você já tem ${MAX_AGENDAMENTOS_POR_TELEFONE} horários marcados, que é o limite por enquanto.`);
+    if (futuros >= cfg.maxAgendamentos) {
+      await responder(`Você já tem ${cfg.maxAgendamentos} horários marcados, que é o limite por enquanto.`);
       return true;
     }
 

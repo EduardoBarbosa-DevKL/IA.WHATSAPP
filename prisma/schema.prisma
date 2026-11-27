@@ -32,6 +32,10 @@ model Establishment {
   whatsappNumber    String
   timezone          String   @default("America/Sao_Paulo")
   notifyWindowMins  Int      @default(15)
+  defaultDurationMins      Int @default(30)
+  maxWaitRequestsPerPhone  Int @default(3)
+  maxAppointmentsPerPhone  Int @default(3)
+  bookingWindowDays        Int @default(7)
   createdAt         DateTime @default(now())
 
   staff        Staff[]

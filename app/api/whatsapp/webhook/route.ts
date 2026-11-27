@@ -106,6 +106,12 @@ export async function POST(request: NextRequest) {
         const tratou = await tratarInteracao({
           establishmentId: establishment.id,
           timezone: establishment.timezone,
+          config: {
+          durationMins: establishment.defaultDurationMins,
+          maxAvisos: establishment.maxWaitRequestsPerPhone,
+          maxAgendamentos: establishment.maxAppointmentsPerPhone,
+          windowDays: establishment.bookingWindowDays,
+          },
           phoneNumberId: message.phoneNumberId,
           from: message.from,
           name: message.name,
