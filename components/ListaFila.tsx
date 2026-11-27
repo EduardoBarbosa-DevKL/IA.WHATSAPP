@@ -2,7 +2,6 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { supabaseBrowserClient } from "@/lib/supabase-client";
 
 type QueueEntryWithExtras = {
   id: string;
@@ -226,37 +225,34 @@ export default function ListaFila({
   const refetch = useCallback(async () => {
     try {
       const res = await fetch("/api/queue");
-      if (!res.ok) return;
+      if (!res.ok) {
+        setAoVivo(false);
+        return;
+      }
       const data = await res.json();
       setEntries(data.entries);
+      setAoVivo(true);
     } catch {
+      setAoVivo(false);
       // Falha de rede pontual — mantém a última lista conhecida na tela.
     }
   }, []);
 
+  // Atualiza a lista a cada 5s (so com a aba visivel) e ao voltar para a aba.
   useEffect(() => {
-    const channel = supabaseBrowserClient
-      .channel(`queue-${establishmentId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "QueueEntry",
-          filter: `establishmentId=eq.${establishmentId}`,
-        },
-        () => {
-          refetch();
-        }
-      )
-      .subscribe((status) => {
-        setAoVivo(status === "SUBSCRIBED");
-      });
-
-    return () => {
-      supabaseBrowserClient.removeChannel(channel);
+    refetch();
+    const id = setInterval(() => {
+      if (!document.hidden) refetch();
+    }, 5000);
+    const aoVoltar = () => {
+      if (!document.hidden) refetch();
     };
-  }, [establishmentId, refetch]);
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", aoVoltar);
+    };
+  }, [refetch]);
 
   const stats = useMemo(() => {
     return {
