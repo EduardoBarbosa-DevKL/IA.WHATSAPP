@@ -1,8 +1,6 @@
 // app/api/whatsapp/webhook/route.ts
 //
 // POST: recebido toda vez que um cliente manda mensagem no WhatsApp.
-// A verificação GET (usada só na configuração do webhook no Meta Developers)
-// fica a cargo do seu amigo, no mesmo arquivo.
 //
 // IMPORTANTE: para validar a assinatura (X-Hub-Signature-256) precisamos do
 // corpo BRUTO da requisição, então lemos com `request.text()` antes de
@@ -13,46 +11,15 @@ import {
   verifyWebhookSignature,
   parseIncomingMessages,
   sendWhatsAppMessage,
-  sendWhatsAppButtons,
-  sendWhatsAppList,
 } from "@/lib/whatsapp";
-import { enterQueue, confirmNotifiedEntryByPhone, isConfirmationText, claimOfferedSlotByPhone } from "@/lib/queue";
+import {
+  confirmNotifiedEntryByPhone,
+  isConfirmationText,
+  claimOfferedSlotByPhone,
+} from "@/lib/queue";
+import { enviarMenu, tratarInteracao } from "@/lib/conversation";
 import { prisma } from "@/lib/prisma";
-function saudacao(): string {
-  const hora = Number(
-    new Intl.DateTimeFormat("pt-BR", {
-      hour: "numeric",
-      hourCycle: "h23",
-      timeZone: "America/Sao_Paulo",
-    }).format(new Date())
-  );
-  if (hora < 12) return "Bom dia";
-  if (hora < 18) return "Boa tarde";
-  return "Boa noite";
-}
 
-const MENU_BOTOES = [
-  { id: "menu:agendar", title: "Agendar horário" },
-  { id: "menu:avisar", title: "Ser avisado" },
-  { id: "menu:ajuda", title: "Falar c/ atendente" },
-];
-
-function proximosDias(qtd: number) {
-  const tz = "America/Sao_Paulo";
-  const dias = [];
-  for (let i = 1; i <= qtd; i++) {
-    const d = new Date(Date.now() + i * 24 * 60 * 60 * 1000);
-    const iso = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d); // AAAA-MM-DD
-    const titulo = new Intl.DateTimeFormat("pt-BR", {
-      weekday: "short",
-      day: "2-digit",
-      month: "2-digit",
-      timeZone: tz,
-    }).format(d);
-    dias.push({ id: `avisar:dia:${iso}`, title: titulo });
-  }
-  return dias;
-}
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
 
@@ -78,10 +45,8 @@ export async function POST(request: NextRequest) {
   const rawBody = await request.text();
   const signature = request.headers.get("x-hub-signature-256");
 
-  // A validação em si pode lançar exceção se WHATSAPP_APP_SECRET estiver
-  // ausente do ambiente — isolamos isso num try/catch próprio pra não
-  // derrubar o handler inteiro sem resposta (a Meta reenviaria o evento
-  // repetidamente achando que falhou por timeout).
+  // A validação pode lançar exceção se WHATSAPP_APP_SECRET estiver ausente;
+  // isolamos num try/catch pra não derrubar o handler sem resposta.
   let signatureValid: boolean;
   try {
     signatureValid = verifyWebhookSignature(rawBody, signature);
@@ -95,7 +60,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "assinatura inválida" }, { status: 401 });
   }
 
-    let payload: any;
+  let payload: any;
   try {
     payload = JSON.parse(rawBody);
   } catch {
@@ -135,34 +100,24 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      // Toque em botão/lista: por enquanto só responde que a etapa está em construção.
+      // Toque em botão ou lista: o roteador da conversa decide o próximo passo.
       if (message.interactiveId) {
-                if (message.interactiveId === "menu:avisar") {
-          await sendWhatsAppList(
-            message.phoneNumberId,
-            message.from,
-            "Para qual dia você quer ser avisado se um horário vagar?",
-            "Escolher o dia",
-            proximosDias(7),
-            "Próximos dias"
-          );
-          continue;
-        }
-
-        if (message.interactiveId.startsWith("avisar:dia:")) {
+        console.log(`[webhook] clique: ${message.interactiveId} (final ${message.from.slice(-4)})`);
+        const tratou = await tratarInteracao({
+          establishmentId: establishment.id,
+          phoneNumberId: message.phoneNumberId,
+          from: message.from,
+          name: message.name,
+          interactiveId: message.interactiveId,
+          title: message.text,
+        });
+        if (!tratou) {
           await sendWhatsAppMessage(
             message.phoneNumberId,
             message.from,
-            `Dia escolhido: ${message.text}. Na próxima etapa vou mostrar os horários ocupados desse dia.`
+            `Recebi a sua escolha: ${message.text}. Essa etapa ainda está em construção. Mande "oi" para ver o menu de novo.`
           );
-          continue;
         }
-        console.log(`[webhook] clique: ${message.interactiveId} (final ${message.from.slice(-4)})`);
-        await sendWhatsAppMessage(
-          message.phoneNumberId,
-          message.from,
-          `Recebi a sua escolha: ${message.text}. Essa etapa ainda está em construção. Mande "oi" para ver o menu de novo.`
-        );
         continue;
       }
 
@@ -171,22 +126,14 @@ export async function POST(request: NextRequest) {
         const handled = await claimOfferedSlotByPhone(establishment.id, message.from);
         if (handled) continue;
         const confirmResult = await confirmNotifiedEntryByPhone(establishment.id, message.from);
-        if (confirmResult) {
-          continue;
-        }
+        if (confirmResult) continue;
       }
 
-      // Qualquer outro texto: manda a saudação com o menu de botões.
-      await sendWhatsAppButtons(
-        message.phoneNumberId,
-        message.from,
-        `${saudacao()}! Como posso ajudar?`,
-        MENU_BOTOES
-      );
+      // Qualquer outro texto: saudação com o menu de botões.
+      await enviarMenu(message.phoneNumberId, message.from);
     } catch (err) {
       console.error("Erro ao processar mensagem do WhatsApp:", err);
-      // Não interrompe o loop nem retorna erro pra Meta — ela reenviaria a
-      // mesma mensagem várias vezes. Só logamos e seguimos.
+      // Não retorna erro pra Meta — ela reenviaria a mesma mensagem várias vezes.
     }
   }
 
