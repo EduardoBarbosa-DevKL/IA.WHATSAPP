@@ -105,6 +105,7 @@ export async function POST(request: NextRequest) {
         console.log(`[webhook] clique: ${message.interactiveId} (final ${message.from.slice(-4)})`);
         const tratou = await tratarInteracao({
           establishmentId: establishment.id,
+          timezone: establishment.timezone,
           phoneNumberId: message.phoneNumberId,
           from: message.from,
           name: message.name,
@@ -130,7 +131,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Qualquer outro texto: saudação com o menu de botões.
-      await enviarMenu(message.phoneNumberId, message.from);
+      await enviarMenu(message.phoneNumberId, message.from, establishment.timezone);
     } catch (err) {
       console.error("Erro ao processar mensagem do WhatsApp:", err);
       // Não retorna erro pra Meta — ela reenviaria a mesma mensagem várias vezes.

@@ -1,6 +1,7 @@
 // lib/conversation.ts
 // Roteador do menu de WhatsApp. Cada opção carrega a escolha dentro do próprio id
 // (ex.: "avisar:dia:2026-11-27"), então não precisa guardar estado no banco.
+// Todas as datas e horas são interpretadas no fuso do estabelecimento.
 
 import { prisma } from "@/lib/prisma";
 import {
@@ -9,15 +10,111 @@ import {
   sendWhatsAppList,
 } from "@/lib/whatsapp";
 
-const TZ = "America/Sao_Paulo";
+const FUSO_PADRAO = "America/Sao_Paulo";
+// Próximo passo: estes valores viram configuração de cada estabelecimento.
 const MAX_AVISOS_POR_TELEFONE = 3;
+const MAX_AGENDAMENTOS_POR_TELEFONE = 3;
+const DURACAO_PADRAO_MIN = 30;
+const DIAS_NA_LISTA = 7;
+const MAX_LINHAS_LISTA = 10; // limite da lista do WhatsApp
 
-export function saudacao(): string {
+// ---------- utilitários de data (sempre no fuso do estabelecimento) ----------
+
+function fusoValido(tz?: string | null): string {
+  if (!tz) return FUSO_PADRAO;
+  try {
+    new Intl.DateTimeFormat("pt-BR", { timeZone: tz });
+    return tz;
+  } catch {
+    return FUSO_PADRAO;
+  }
+}
+
+// Diferença (em ms) entre a hora local do fuso e o UTC, naquele instante.
+function offsetDoFuso(data: Date, tz: string): number {
+  const partes = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(data);
+  const pega = (tipo: string) => Number(partes.find((p) => p.type === tipo)!.value);
+  const comoUTC = Date.UTC(
+    pega("year"),
+    pega("month") - 1,
+    pega("day"),
+    pega("hour"),
+    pega("minute"),
+    pega("second")
+  );
+  return comoUTC - Math.floor(data.getTime() / 1000) * 1000;
+}
+
+// "AAAA-MM-DD" + minutos desde 00:00 no fuso do salão -> instante UTC.
+function dataHoraNoFuso(iso: string, minutos: number, tz: string): Date {
+  const hh = String(Math.floor(minutos / 60)).padStart(2, "0");
+  const mm = String(minutos % 60).padStart(2, "0");
+  const palpite = new Date(`${iso}T${hh}:${mm}:00Z`);
+  const off1 = offsetDoFuso(palpite, tz);
+  let utc = new Date(palpite.getTime() - off1);
+  const off2 = offsetDoFuso(utc, tz);
+  if (off2 !== off1) utc = new Date(palpite.getTime() - off2);
+  return utc;
+}
+
+function somarDias(iso: string, dias: number): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+function dataISO(d: Date, tz: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d); // AAAA-MM-DD
+}
+
+// Dia da semana (0 = domingo) de uma data de calendário AAAA-MM-DD.
+function weekdayDe(iso: string): number {
+  return new Date(`${iso}T12:00:00Z`).getUTCDay();
+}
+
+function minutosDe(hhmm: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function formatarHora(d: Date, tz: string): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: tz,
+  }).format(d);
+}
+
+function formatarDataHora(d: Date, tz: string): string {
+  const dia = new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: tz,
+  }).format(d);
+  return `${dia} às ${formatarHora(d, tz)}`;
+}
+
+function sobrepoe(aIni: Date, aFim: Date, bIni: Date, bFim: Date): boolean {
+  return aIni < bFim && aFim > bIni;
+}
+
+export function saudacao(tz?: string | null): string {
   const hora = Number(
     new Intl.DateTimeFormat("pt-BR", {
       hour: "numeric",
       hourCycle: "h23",
-      timeZone: TZ,
+      timeZone: fusoValido(tz),
     }).format(new Date())
   );
   if (hora < 12) return "Bom dia";
@@ -25,57 +122,73 @@ export function saudacao(): string {
   return "Boa noite";
 }
 
+// ---------- menu ----------
+
 const MENU_BOTOES = [
   { id: "menu:agendar", title: "Agendar horário" },
   { id: "menu:avisar", title: "Ser avisado" },
   { id: "menu:ajuda", title: "Falar c/ atendente" },
 ];
 
-export async function enviarMenu(phoneNumberId: string, to: string) {
+export async function enviarMenu(phoneNumberId: string, to: string, timezone?: string | null) {
   await sendWhatsAppButtons(
     phoneNumberId,
     to,
-    `${saudacao()}! Como posso ajudar?`,
+    `${saudacao(timezone)}! Como posso ajudar?`,
     MENU_BOTOES
   );
 }
 
-function proximosDias(qtd: number) {
-  const dias = [];
-  for (let i = 1; i <= qtd; i++) {
+function proximosDias(qtd: number, prefix: string, tz: string, diasAbertos?: Set<number>) {
+  const dias: { id: string; title: string }[] = [];
+  const vistos = new Set<string>();
+  for (let i = 1; i <= 21 && dias.length < qtd; i++) {
     const d = new Date(Date.now() + i * 24 * 60 * 60 * 1000);
-    const iso = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d); // AAAA-MM-DD
+    const iso = dataISO(d, tz);
+    if (vistos.has(iso)) continue;
+    vistos.add(iso);
+    if (diasAbertos && !diasAbertos.has(weekdayDe(iso))) continue;
     const titulo = new Intl.DateTimeFormat("pt-BR", {
       weekday: "short",
       day: "2-digit",
       month: "2-digit",
-      timeZone: TZ,
+      timeZone: tz,
     }).format(d);
-    dias.push({ id: `avisar:dia:${iso}`, title: titulo });
+    dias.push({ id: `${prefix}:dia:${iso}`, title: titulo });
   }
   return dias;
 }
 
-function formatarHora(d: Date): string {
-  return new Intl.DateTimeFormat("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone: TZ,
-  }).format(d);
-}
-
-function formatarDataHora(d: Date): string {
-  const dia = new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: TZ,
-  }).format(d);
-  return `${dia} às ${formatarHora(d)}`;
+// Agendamentos ativos e vagas ainda em oferta (reservadas a quem pediu aviso)
+// que ocupam o período. Quem agenda direto não "fura" a fila de interessados.
+async function ocupacoesDoPeriodo(establishmentId: string, inicio: Date, fim: Date) {
+  const [agendamentos, vagas] = await Promise.all([
+    prisma.appointment.findMany({
+      where: {
+        establishmentId,
+        status: "SCHEDULED",
+        startsAt: { lt: fim },
+        endsAt: { gt: inicio },
+      },
+      select: { startsAt: true, endsAt: true },
+    }),
+    prisma.slot.findMany({
+      where: {
+        establishmentId,
+        claimedByEntry: null,
+        offerClosesAt: { gt: new Date() },
+        startsAt: { lt: fim },
+        endsAt: { gt: inicio },
+      },
+      select: { startsAt: true, endsAt: true },
+    }),
+  ]);
+  return [...agendamentos, ...vagas];
 }
 
 type Contexto = {
   establishmentId: string;
+  timezone?: string | null;
   phoneNumberId: string;
   from: string;
   name?: string;
@@ -86,12 +199,15 @@ type Contexto = {
 /** Devolve true se tratou o toque, false se a opção ainda não existe. */
 export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
   const { establishmentId, phoneNumberId, from, name, interactiveId, title } = ctx;
+  const tz = fusoValido(ctx.timezone);
   const responder = (texto: string) => sendWhatsAppMessage(phoneNumberId, from, texto);
 
   if (interactiveId === "menu:voltar") {
-    await enviarMenu(phoneNumberId, from);
+    await enviarMenu(phoneNumberId, from, tz);
     return true;
   }
+
+  // =====================  SER AVISADO  =====================
 
   // 1) Escolher o dia
   if (interactiveId === "menu:avisar") {
@@ -100,7 +216,7 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
       from,
       "Para qual dia você quer ser avisado se um horário vagar?",
       "Escolher o dia",
-      proximosDias(7),
+      proximosDias(DIAS_NA_LISTA, "avisar", tz),
       "Próximos dias"
     );
     return true;
@@ -110,22 +226,21 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
   if (interactiveId.startsWith("avisar:dia:")) {
     const dia = interactiveId.slice("avisar:dia:".length);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) {
-      await enviarMenu(phoneNumberId, from);
+      await enviarMenu(phoneNumberId, from, tz);
       return true;
     }
 
-    // Brasil não tem horário de verão desde 2019, então -03:00 fixo.
-    const inicio = new Date(`${dia}T00:00:00-03:00`);
-    const fim = new Date(`${dia}T23:59:59.999-03:00`);
+    const inicio = dataHoraNoFuso(dia, 0, tz);
+    const fim = dataHoraNoFuso(somarDias(dia, 1), 0, tz);
 
     const ocupados = await prisma.appointment.findMany({
       where: {
         establishmentId,
         status: "SCHEDULED",
-        startsAt: { gte: inicio, lte: fim },
+        startsAt: { gte: inicio, lt: fim },
       },
       orderBy: { startsAt: "asc" },
-      take: 10, // a lista do WhatsApp aceita no máximo 10 linhas
+      take: MAX_LINHAS_LISTA,
     });
 
     if (ocupados.length === 0) {
@@ -133,7 +248,10 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
         phoneNumberId,
         from,
         `Não há horários ocupados em ${title}: está tudo livre nesse dia.`,
-        [{ id: "menu:voltar", title: "Voltar ao menu" }]
+        [
+          { id: "menu:agendar", title: "Agendar horário" },
+          { id: "menu:voltar", title: "Voltar ao menu" },
+        ]
       );
       return true;
     }
@@ -145,7 +263,7 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
       "Escolher horário",
       ocupados.map((a) => ({
         id: `avisar:hora:${a.startsAt.toISOString()}`,
-        title: formatarHora(a.startsAt),
+        title: formatarHora(a.startsAt, tz),
         description: "Ocupado",
       })),
       "Horários ocupados"
@@ -158,13 +276,13 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
     const iso = interactiveId.slice("avisar:hora:".length);
     const startsAt = new Date(iso);
     if (isNaN(startsAt.getTime())) {
-      await enviarMenu(phoneNumberId, from);
+      await enviarMenu(phoneNumberId, from, tz);
       return true;
     }
     await sendWhatsAppButtons(
       phoneNumberId,
       from,
-      `Você quer ser avisado se o horário de ${formatarDataHora(startsAt)} vagar?`,
+      `Você quer ser avisado se o horário de ${formatarDataHora(startsAt, tz)} vagar?`,
       [
         { id: `avisar:ok:${iso}`, title: "Sim, me avise" },
         { id: "menu:voltar", title: "Voltar ao menu" },
@@ -178,7 +296,7 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
     const iso = interactiveId.slice("avisar:ok:".length);
     const startsAt = new Date(iso);
     if (isNaN(startsAt.getTime())) {
-      await enviarMenu(phoneNumberId, from);
+      await enviarMenu(phoneNumberId, from, tz);
       return true;
     }
 
@@ -222,7 +340,184 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
     });
 
     await responder(
-      `Pronto! Se o horário de ${formatarDataHora(startsAt)} vagar, eu aviso você aqui. Quando eu avisar, é só responder SIM.`
+      `Pronto! Se o horário de ${formatarDataHora(startsAt, tz)} vagar, eu aviso você aqui. Quando eu avisar, é só responder SIM.`
+    );
+    return true;
+  }
+
+  // =====================  AGENDAR HORÁRIO  =====================
+
+  // 1) Escolher o dia (só dias em que o salão abre)
+  if (interactiveId === "menu:agendar") {
+    const horarios = await prisma.businessHours.findMany({ where: { establishmentId } });
+    if (horarios.length === 0) {
+      await responder("O salão ainda não configurou os horários de funcionamento. Mande \"oi\" e escolha Falar c/ atendente.");
+      return true;
+    }
+    const dias = proximosDias(
+      DIAS_NA_LISTA,
+      "agendar",
+      tz,
+      new Set(horarios.map((h) => h.weekday))
+    );
+    await sendWhatsAppList(
+      phoneNumberId,
+      from,
+      "Para qual dia você quer agendar?",
+      "Escolher o dia",
+      dias,
+      "Próximos dias"
+    );
+    return true;
+  }
+
+  // 2) Mostrar os horários livres do dia
+  if (interactiveId.startsWith("agendar:dia:")) {
+    const dia = interactiveId.slice("agendar:dia:".length);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) {
+      await enviarMenu(phoneNumberId, from, tz);
+      return true;
+    }
+
+    const expediente = await prisma.businessHours.findFirst({
+      where: { establishmentId, weekday: weekdayDe(dia) },
+    });
+    const abre = expediente ? minutosDe(expediente.opensAt) : null;
+    const fecha = expediente ? minutosDe(expediente.closesAt) : null;
+    if (abre === null || fecha === null) {
+      await sendWhatsAppButtons(
+        phoneNumberId,
+        from,
+        `O salão não abre em ${title}.`,
+        [{ id: "menu:voltar", title: "Voltar ao menu" }]
+      );
+      return true;
+    }
+
+    const inicioDia = dataHoraNoFuso(dia, 0, tz);
+    const fimDia = dataHoraNoFuso(somarDias(dia, 1), 0, tz);
+    const ocupacoes = await ocupacoesDoPeriodo(establishmentId, inicioDia, fimDia);
+
+    const agora = new Date();
+    const livres: Date[] = [];
+    for (let m = abre; m + DURACAO_PADRAO_MIN <= fecha; m += DURACAO_PADRAO_MIN) {
+      const ini = dataHoraNoFuso(dia, m, tz);
+      if (ini <= agora) continue;
+      const fim = new Date(ini.getTime() + DURACAO_PADRAO_MIN * 60 * 1000);
+      if (!ocupacoes.some((o) => sobrepoe(ini, fim, o.startsAt, o.endsAt))) {
+        livres.push(ini);
+      }
+    }
+
+    if (livres.length === 0) {
+      await sendWhatsAppButtons(
+        phoneNumberId,
+        from,
+        `Não há horários livres em ${title}. Quer ser avisado se algum vagar?`,
+        [
+          { id: "menu:avisar", title: "Ser avisado" },
+          { id: "menu:voltar", title: "Voltar ao menu" },
+        ]
+      );
+      return true;
+    }
+
+    const mostrar = livres.slice(0, MAX_LINHAS_LISTA);
+    const temMais = livres.length > MAX_LINHAS_LISTA;
+    await sendWhatsAppList(
+      phoneNumberId,
+      from,
+      `Horários livres em ${title}.${temMais ? " Mostrando os 10 primeiros." : ""}`,
+      "Escolher horário",
+      mostrar.map((d) => ({
+        id: `agendar:hora:${d.toISOString()}`,
+        title: formatarHora(d, tz),
+        description: "Livre",
+      })),
+      "Horários livres"
+    );
+    return true;
+  }
+
+  // 3) Confirmar
+  if (interactiveId.startsWith("agendar:hora:")) {
+    const iso = interactiveId.slice("agendar:hora:".length);
+    const startsAt = new Date(iso);
+    if (isNaN(startsAt.getTime())) {
+      await enviarMenu(phoneNumberId, from, tz);
+      return true;
+    }
+    await sendWhatsAppButtons(
+      phoneNumberId,
+      from,
+      `Confirmar o agendamento para ${formatarDataHora(startsAt, tz)}?`,
+      [
+        { id: `agendar:ok:${iso}`, title: "Confirmar" },
+        { id: "menu:voltar", title: "Voltar ao menu" },
+      ]
+    );
+    return true;
+  }
+
+  // 4) Criar o agendamento
+  if (interactiveId.startsWith("agendar:ok:")) {
+    const iso = interactiveId.slice("agendar:ok:".length);
+    const startsAt = new Date(iso);
+    if (isNaN(startsAt.getTime()) || startsAt <= new Date()) {
+      await responder("Esse horário não é mais válido. Mande \"oi\" para ver o menu.");
+      return true;
+    }
+    const endsAt = new Date(startsAt.getTime() + DURACAO_PADRAO_MIN * 60 * 1000);
+
+    // Confere de novo, no último instante, se o horário está dentro do expediente.
+    const dia = dataISO(startsAt, tz);
+    const expediente = await prisma.businessHours.findFirst({
+      where: { establishmentId, weekday: weekdayDe(dia) },
+    });
+    const abre = expediente ? minutosDe(expediente.opensAt) : null;
+    const fecha = expediente ? minutosDe(expediente.closesAt) : null;
+    const minutoInicio = minutosDe(formatarHora(startsAt, tz));
+    if (
+      abre === null || fecha === null || minutoInicio === null ||
+      minutoInicio < abre || minutoInicio + DURACAO_PADRAO_MIN > fecha
+    ) {
+      await responder("Esse horário está fora do expediente. Mande \"oi\" para ver o menu.");
+      return true;
+    }
+
+    // ...e se ainda está livre.
+    const ocupacoes = await ocupacoesDoPeriodo(establishmentId, startsAt, endsAt);
+    if (ocupacoes.length > 0) {
+      await responder("Ops, esse horário acabou de ser ocupado. Escolha outro: mande \"oi\" e toque em Agendar horário.");
+      return true;
+    }
+
+    const futuros = await prisma.appointment.count({
+      where: {
+        establishmentId,
+        customerPhone: from,
+        status: "SCHEDULED",
+        startsAt: { gt: new Date() },
+      },
+    });
+    if (futuros >= MAX_AGENDAMENTOS_POR_TELEFONE) {
+      await responder(`Você já tem ${MAX_AGENDAMENTOS_POR_TELEFONE} horários marcados, que é o limite por enquanto.`);
+      return true;
+    }
+
+    await prisma.appointment.create({
+      data: {
+        establishmentId,
+        customerPhone: from,
+        customerName: name,
+        startsAt,
+        endsAt,
+        status: "SCHEDULED",
+      },
+    });
+
+    await responder(
+      `Agendado! Seu horário é ${formatarDataHora(startsAt, tz)}. Se precisar cancelar, fale com o salão.`
     );
     return true;
   }
