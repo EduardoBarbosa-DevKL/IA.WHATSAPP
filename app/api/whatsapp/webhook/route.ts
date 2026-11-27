@@ -14,6 +14,7 @@ import {
   parseIncomingMessages,
   sendWhatsAppMessage,
   sendWhatsAppButtons,
+  sendWhatsAppList,
 } from "@/lib/whatsapp";
 import { enterQueue, confirmNotifiedEntryByPhone, isConfirmationText, claimOfferedSlotByPhone } from "@/lib/queue";
 import { prisma } from "@/lib/prisma";
@@ -35,6 +36,23 @@ const MENU_BOTOES = [
   { id: "menu:avisar", title: "Ser avisado" },
   { id: "menu:ajuda", title: "Falar c/ atendente" },
 ];
+
+function proximosDias(qtd: number) {
+  const tz = "America/Sao_Paulo";
+  const dias = [];
+  for (let i = 1; i <= qtd; i++) {
+    const d = new Date(Date.now() + i * 24 * 60 * 60 * 1000);
+    const iso = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d); // AAAA-MM-DD
+    const titulo = new Intl.DateTimeFormat("pt-BR", {
+      weekday: "short",
+      day: "2-digit",
+      month: "2-digit",
+      timeZone: tz,
+    }).format(d);
+    dias.push({ id: `avisar:dia:${iso}`, title: titulo });
+  }
+  return dias;
+}
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
 
@@ -119,6 +137,26 @@ export async function POST(request: NextRequest) {
 
       // Toque em botão/lista: por enquanto só responde que a etapa está em construção.
       if (message.interactiveId) {
+                if (message.interactiveId === "menu:avisar") {
+          await sendWhatsAppList(
+            message.phoneNumberId,
+            message.from,
+            "Para qual dia você quer ser avisado se um horário vagar?",
+            "Escolher o dia",
+            proximosDias(7),
+            "Próximos dias"
+          );
+          continue;
+        }
+
+        if (message.interactiveId.startsWith("avisar:dia:")) {
+          await sendWhatsAppMessage(
+            message.phoneNumberId,
+            message.from,
+            `Dia escolhido: ${message.text}. Na próxima etapa vou mostrar os horários ocupados desse dia.`
+          );
+          continue;
+        }
         console.log(`[webhook] clique: ${message.interactiveId} (final ${message.from.slice(-4)})`);
         await sendWhatsAppMessage(
           message.phoneNumberId,
