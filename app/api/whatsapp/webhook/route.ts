@@ -84,6 +84,12 @@ export async function POST(request: NextRequest) {
   const messages = parseIncomingMessages(payload);
   for (const message of messages) {
     try {
+      // Toque em botão/lista: por enquanto só registra no log e não enfileira.
+      if (message.interactiveId) {
+        console.log(`[webhook] clique: ${message.interactiveId} (final ${message.from.slice(-4)})`);
+        continue;
+      }
+
       // Cada número da Meta pertence a UM estabelecimento (whatsappPhoneId é @unique).
       const establishment = await prisma.establishment.findUnique({
         where: { whatsappPhoneId: message.phoneNumberId },

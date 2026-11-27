@@ -85,11 +85,11 @@ export async function sendWhatsAppTemplate(
         language: { code: languageCode },
         components: bodyParams.length
           ? [
-              {
-                type: "body",
-                parameters: bodyParams.map((text) => ({ type: "text", text })),
-              },
-            ]
+            {
+              type: "body",
+              parameters: bodyParams.map((text) => ({ type: "text", text })),
+            },
+          ]
           : undefined,
       },
     }),
@@ -128,6 +128,7 @@ export type IncomingWhatsAppMessage = {
   text: string;
   messageId: string;
   timestamp: string;
+  interactiveId?: string;
 };
 
 /**
@@ -151,19 +152,33 @@ export function parseIncomingMessages(payload: any): IncomingWhatsAppMessage[] {
       const incoming = value?.messages ?? [];
 
       for (const msg of incoming) {
-        if (msg.type !== "text") continue; // ignora imagens, áudios etc. por enquanto
-
         const contact = contacts.find((c: any) => c.wa_id === msg.from);
+
+        let text = "";
+        let interactiveId: string | undefined;
+
+        if (msg.type === "text") {
+          text = msg.text?.body ?? "";
+        } else if (msg.type === "interactive") {
+          const reply = msg.interactive?.button_reply ?? msg.interactive?.list_reply;
+          if (!reply?.id) continue;
+          interactiveId = reply.id;
+          text = reply.title ?? "";
+        } else {
+          continue; // ignora imagens, áudios etc. por enquanto
+        }
 
         messages.push({
           phoneNumberId,
           from: msg.from,
           name: contact?.profile?.name,
-          text: msg.text?.body ?? "",
+          text,
+          interactiveId,
           messageId: msg.id,
           timestamp: msg.timestamp,
         });
       }
+
     }
   }
 
