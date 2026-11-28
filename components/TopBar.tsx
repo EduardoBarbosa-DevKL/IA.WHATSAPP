@@ -1,4 +1,5 @@
 // components/TopBar.tsx
+import Link from "next/link";
 import SignOutButton from "@/components/SignOutButton";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -23,6 +24,16 @@ export default function TopBar({
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <nav className="flex items-center gap-3 text-sm font-medium text-white">
+            <Link href="/dashboard" className="hover:underline">
+              Painel
+            </Link>
+            {role === "OWNER" && (
+              <Link href="/configuracoes" className="hover:underline">
+                Configurações
+              </Link>
+            )}
+          </nav>
           <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-[#0B4A5C]">
             {ROLE_LABEL[role] ?? role}
           </span>
