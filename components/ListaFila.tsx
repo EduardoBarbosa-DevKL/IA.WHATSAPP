@@ -80,7 +80,7 @@ const FILTROS: {
   },
   {
     key: "CONFIRMADOS",
-    label: "Conseguiram o horário",
+    label: "Conseguiram o horário (24h)",
     Icon: IconCheck,
     barra: "bg-success",
     icone: "bg-successSoft text-success",

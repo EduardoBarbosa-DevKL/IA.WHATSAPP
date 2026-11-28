@@ -11,6 +11,7 @@ import { enterQueue, getPosition } from "@/lib/queue";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import type { QueueStatus } from "@prisma/client";
+import { filtroDaFila } from "@/lib/queue-view";
 
 const STATUS_VALIDOS: QueueStatus[] = [
   "WAITING",
@@ -62,10 +63,7 @@ export async function GET(request: NextRequest) {
   }
 
   const entries = await prisma.queueEntry.findMany({
-    where: {
-      establishmentId: staff.establishmentId,
-      status: { in: statuses },
-    },
+    where: filtroDaFila(staff.establishmentId, statuses),
     include: { service: true },
     orderBy: { createdAt: "asc" },
   });

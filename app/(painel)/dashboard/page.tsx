@@ -6,6 +6,7 @@ import ListaFila from "@/components/ListaFila";
 import TopBar from "@/components/TopBar";
 import Agenda from "@/components/Agenda";
 import PedidosAjuda from "@/components/PedidosAjuda";
+import { filtroDaFila } from "@/lib/queue-view";
 
 export default async function DashboardPage() {
   const session = await auth();
@@ -19,10 +20,7 @@ export default async function DashboardPage() {
   });
 
   const entries = await prisma.queueEntry.findMany({
-    where: {
-      establishmentId: session.user.establishmentId,
-      status: { in: ["WAITING", "NOTIFIED", "CONFIRMED"] },
-    },
+        where: filtroDaFila(session.user.establishmentId),
     include: { service: true },
     orderBy: { createdAt: "asc" },
   });
