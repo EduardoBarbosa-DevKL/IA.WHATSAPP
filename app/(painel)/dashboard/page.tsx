@@ -1,5 +1,4 @@
-﻿import BotaoMarcarCancelamento from "@/components/BotaoMarcarCancelamento";
-import { redirect } from "next/navigation";
+﻿import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getPosition } from "@/lib/queue";
@@ -43,12 +42,6 @@ export default async function DashboardPage() {
       />
 
       <main className="mx-auto max-w-4xl px-6 py-10">
-        <div className="mb-6">
-          <BotaoMarcarCancelamento
-            establishmentId={session.user.establishmentId}
-          />
-        </div>
-
         <PedidosAjuda />
 
         <Agenda />
