@@ -331,13 +331,27 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
   // =====================  SER AVISADO  =====================
 
   // 1) Escolher o dia
-  if (interactiveId === "menu:avisar") {
+    if (interactiveId === "menu:avisar") {
+    // Só oferece os dias em que o estabelecimento abre (mesma regra do "Agendar horário").
+    const horarios = await prisma.businessHours.findMany({ where: { establishmentId } });
+    const dias = proximosDias(
+      cfg.windowDays,
+      "avisar",
+      tz,
+      horarios.length > 0 ? new Set(horarios.map((h) => h.weekday)) : undefined
+    );
+
+    if (dias.length === 0) {
+      await responder("Não há dias disponíveis para os próximos dias. Mande \"oi\" para ver o menu.");
+      return true;
+    }
+
     await sendWhatsAppList(
       phoneNumberId,
       from,
       "Para qual dia você quer ser avisado se um horário vagar?",
       "Escolher o dia",
-      proximosDias(cfg.windowDays, "avisar", tz),
+      dias,
       "Próximos dias"
     );
     return true;
@@ -480,7 +494,12 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
       "agendar",
       tz,
       new Set(horarios.map((h) => h.weekday))
+    
     );
+        if (dias.length === 0) {
+      await responder("Não há dias disponíveis para os próximos dias. Mande \"oi\" para ver o menu.");
+      return true;
+    }
     await sendWhatsAppList(
       phoneNumberId,
       from,
