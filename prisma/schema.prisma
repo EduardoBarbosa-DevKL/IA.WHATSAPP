@@ -33,6 +33,7 @@ model Establishment {
   timezone          String   @default("America/Sao_Paulo")
   notifyWindowMins  Int      @default(15)
   defaultDurationMins      Int @default(30)
+  helpRequests  HelpRequest[]
   maxWaitRequestsPerPhone  Int @default(3)
   maxAppointmentsPerPhone  Int @default(3)
   bookingWindowDays        Int @default(7)
@@ -173,4 +174,21 @@ model SlotOffer {
   sentAt       DateTime @default(now())
 
   @@unique([slotId, queueEntryId])
+}
+enum HelpStatus {
+  OPEN
+  RESOLVED
+}
+
+model HelpRequest {
+  id              String        @id @default(cuid())
+  establishmentId String
+  establishment   Establishment @relation(fields: [establishmentId], references: [id], onDelete: Cascade)
+  customerPhone   String
+  customerName    String?
+  status          HelpStatus    @default(OPEN)
+  createdAt       DateTime      @default(now())
+  resolvedAt      DateTime?
+
+  @@index([establishmentId, status])
 }

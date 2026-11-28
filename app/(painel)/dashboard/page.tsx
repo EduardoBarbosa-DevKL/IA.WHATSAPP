@@ -6,6 +6,7 @@ import { getPosition } from "@/lib/queue";
 import ListaFila from "@/components/ListaFila";
 import TopBar from "@/components/TopBar";
 import Agenda from "@/components/Agenda";
+import PedidosAjuda from "@/components/PedidosAjuda";
 
 export default async function DashboardPage() {
   const session = await auth();
@@ -47,8 +48,10 @@ export default async function DashboardPage() {
             establishmentId={session.user.establishmentId}
           />
         </div>
-        <Agenda />
 
+        <PedidosAjuda />
+
+        <Agenda />
 
         <ListaFila
           initialEntries={entriesWithPosition}

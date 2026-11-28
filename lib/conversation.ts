@@ -4,6 +4,7 @@
 // Todas as datas e horas são interpretadas no fuso do estabelecimento.
 
 import { prisma } from "@/lib/prisma";
+import { registrarPedidoAjuda } from "@/lib/help";
 import {
   sendWhatsAppMessage,
   sendWhatsAppButtons,
@@ -215,6 +216,21 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
 
   if (interactiveId === "menu:voltar") {
     await enviarMenu(phoneNumberId, from, tz);
+    return true;
+  }
+    // =====================  FALAR COM ATENDENTE  =====================
+
+  if (interactiveId === "menu:ajuda") {
+    const resultado = await registrarPedidoAjuda({
+      establishmentId,
+      customerPhone: from,
+      customerName: name,
+    });
+    await responder(
+      resultado === "ja-aberto"
+        ? "Seu pedido de ajuda já está aberto. O responsável vai falar com você por aqui. Para voltar ao menu, mande \"oi\"."
+        : "Chamei o responsável. Ele vai falar com você por este WhatsApp assim que possível. Para voltar ao menu, mande \"oi\"."
+    );
     return true;
   }
 
