@@ -5,6 +5,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { registrarPedidoAjuda } from "@/lib/help";
+import { cancelAppointment } from "@/lib/appointments";
 import {
   sendWhatsAppMessage,
   sendWhatsAppButtons,
@@ -133,18 +134,21 @@ export function saudacao(tz?: string | null): string {
 
 // ---------- menu ----------
 
-const MENU_BOTOES = [
+const MENU_OPCOES = [
   { id: "menu:agendar", title: "Agendar horário" },
   { id: "menu:avisar", title: "Ser avisado" },
+  { id: "menu:meus", title: "Meus horários" },
   { id: "menu:ajuda", title: "Falar c/ atendente" },
 ];
 
 export async function enviarMenu(phoneNumberId: string, to: string, timezone?: string | null) {
-  await sendWhatsAppButtons(
+  await sendWhatsAppList(
     phoneNumberId,
     to,
     `${saudacao(timezone)}! Como posso ajudar?`,
-    MENU_BOTOES
+    "Ver opções",
+    MENU_OPCOES,
+    "Menu"
   );
 }
 
@@ -233,6 +237,83 @@ export async function tratarInteracao(ctx: Contexto): Promise<boolean> {
     );
     return true;
   }
+    // =====================  MEUS HORÁRIOS / CANCELAR  =====================
+
+  // 1) Listar os próximos horários do próprio cliente
+  if (interactiveId === "menu:meus") {
+    const meus = await prisma.appointment.findMany({
+      where: {
+        establishmentId,
+        customerPhone: from,
+        status: "SCHEDULED",
+        startsAt: { gt: new Date() },
+      },
+      orderBy: { startsAt: "asc" },
+      take: MAX_LINHAS_LISTA,
+    });
+
+    if (meus.length === 0) {
+      await sendWhatsAppButtons(
+        phoneNumberId,
+        from,
+        "Você não tem horários marcados.",
+        [
+          { id: "menu:agendar", title: "Agendar horário" },
+          { id: "menu:voltar", title: "Voltar ao menu" },
+        ]
+      );
+      return true;
+    }
+
+    await sendWhatsAppList(
+      phoneNumberId,
+      from,
+      "Estes são os seus horários. Escolha o que você quer cancelar:",
+      "Escolher horário",
+      meus.map((a) => ({
+        id: `cancelar:sel:${a.id}`,
+        title: formatarDataHora(a.startsAt, tz),
+        description: "Toque para cancelar",
+      })),
+      "Seus horários"
+    );
+    return true;
+  }
+
+  // 2) Pedir confirmação
+  if (interactiveId.startsWith("cancelar:sel:")) {
+    const id = interactiveId.slice("cancelar:sel:".length);
+    const appt = await prisma.appointment.findFirst({
+      where: { id, establishmentId, customerPhone: from, status: "SCHEDULED" },
+    });
+    if (!appt) {
+      await responder("Esse horário não está mais ativo. Mande \"oi\" para ver o menu.");
+      return true;
+    }
+    await sendWhatsAppButtons(
+      phoneNumberId,
+      from,
+      `Cancelar o horário de ${formatarDataHora(appt.startsAt, tz)}?`,
+      [
+        { id: `cancelar:ok:${appt.id}`, title: "Sim, cancelar" },
+        { id: "menu:voltar", title: "Manter o horário" },
+      ]
+    );
+    return true;
+  }
+
+  // 3) Cancelar de verdade (e avisar quem estava esperando)
+  if (interactiveId.startsWith("cancelar:ok:")) {
+    const id = interactiveId.slice("cancelar:ok:".length);
+    const resultado = await cancelAppointment(establishmentId, id, { customerPhone: from });
+    if ("error" in resultado) {
+      await responder("Esse horário não está mais ativo. Mande \"oi\" para ver o menu.");
+      return true;
+    }
+    await responder("Horário cancelado. Quando quiser, mande \"oi\" para agendar outro.");
+    return true;
+  }
+  
 
   // =====================  SER AVISADO  =====================
 

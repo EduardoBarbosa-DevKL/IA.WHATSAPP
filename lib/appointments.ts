@@ -8,21 +8,40 @@ function fmt(d: Date, tz: string) {
   }).format(d);
 }
 
-export async function cancelAppointment(establishmentId: string, id: string) {
+/**
+ * Cancela um agendamento e avisa quem pediu aquele horário.
+ * `opts.customerPhone`: quando informado (cancelamento pelo WhatsApp), só
+ * cancela se o agendamento for desse telefone.
+ */
+export async function cancelAppointment(
+  establishmentId: string,
+  id: string,
+  opts: { customerPhone?: string } = {}
+) {
   const appt = await prisma.appointment.findFirst({ where: { id, establishmentId } });
   if (!appt) return { error: "Agendamento não encontrado.", status: 404 };
+  if (opts.customerPhone && appt.customerPhone !== opts.customerPhone) {
+    // Mesma resposta de "não existe": não revela agendamento de outra pessoa.
+    return { error: "Agendamento não encontrado.", status: 404 };
+  }
   if (appt.status !== "SCHEDULED") return { error: "Agendamento já não está ativo.", status: 409 };
 
   const est = await prisma.establishment.findUniqueOrThrow({ where: { id: establishmentId } });
   const offerClosesAt = new Date(Date.now() + est.notifyWindowMins * 60_000);
 
-  // Cancela e libera o horário (Slot) na mesma transação.
-  const [, slot] = await prisma.$transaction([
-    prisma.appointment.update({ where: { id }, data: { status: "CANCELLED" } }),
-    prisma.slot.create({
+  // Cancelamento atômico: o updateMany só vale se o status AINDA for SCHEDULED.
+  // Se duas requisições chegarem juntas, só uma tem count = 1 e cria o Slot.
+  const slot = await prisma.$transaction(async (tx) => {
+    const res = await tx.appointment.updateMany({
+      where: { id, establishmentId, status: "SCHEDULED" },
+      data: { status: "CANCELLED" },
+    });
+    if (res.count === 0) return null;
+    return tx.slot.create({
       data: { establishmentId, startsAt: appt.startsAt, endsAt: appt.endsAt, offerClosesAt },
-    }),
-  ]);
+    });
+  });
+  if (!slot) return { error: "Agendamento já não está ativo.", status: 409 };
 
   // Só avisa quem pediu exatamente esse horário.
   const interested = await prisma.queueEntry.findMany({
