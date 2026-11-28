@@ -194,10 +194,23 @@ async function ocupacoesDoPeriodo(establishmentId: string, inicio: Date, fim: Da
         startsAt: { lt: fim },
         endsAt: { gt: inicio },
       },
-      select: { startsAt: true, endsAt: true },
+      select: { id: true, startsAt: true, endsAt: true },
     }),
   ]);
-  return [...agendamentos, ...vagas];
+
+  // Uma vaga só fica reservada se alguém foi realmente avisado dela.
+  // Sem ofertas enviadas, o horário já volta para a lista de livres.
+  let vagasReservadas: { startsAt: Date; endsAt: Date }[] = [];
+  if (vagas.length > 0) {
+    const ofertas = await prisma.slotOffer.findMany({
+      where: { slotId: { in: vagas.map((v) => v.id) } },
+      select: { slotId: true },
+    });
+    const comOferta = new Set(ofertas.map((o) => o.slotId));
+    vagasReservadas = vagas.filter((v) => comOferta.has(v.id));
+  }
+
+  return [...agendamentos, ...vagasReservadas];
 }
 
 type Contexto = {
