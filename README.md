@@ -5,32 +5,108 @@ Sistema para barbearias, salões e clínicas em que o cliente **agenda, pede avi
 **Demo:** https://ia-whatsapp-seven.vercel.app
 
 
-![Tela inicial](docs/tela.inicial.png)
-![Tela Login](docs/login.png)
-![Painel sem horários](docs/sem.ninguem.png)
-![Primeiras mensagens](docs/primeirasmensagens.jpeg)
-![Dias disponíveis para agendamentos](docs/mostrandodiasdeagendar.jpeg)
-![Horários disponíveis para agendamentos](docs/mostrandohorariosdeagendar.jpeg)
-![Agendamento via whatsapp](docs/quandoagendoua1vez.jpeg)
-![Lista recebida via whatsapp](docs/mostrandoalista.jpeg)
-![Resultado agendamento painel](docs/quando.entra.1cliente.png)
-![Mensagem pedindo para avisar se um horário vagar](docs/mensagensdequandopediupravagar.jpeg)
-![Mostrando horários ocupados para pedir para avisa se vagar](docs/quandopediupraavisar.jpeg)
-![Mensagem confirmando que vai avisar se vagar](docs/mensagemconfirmandoquevaiavisar.jpeg)
-![Entrando no sistema quando concluiu que deseja o horario ocupado se vagar, via whatsapp](docs/quandopediupraseravisado.png)
-![Cancelando horario via whatsapp](docs/cancelandohorario.jpeg)
-![Após cancelar, mostrando que enviou a mensagem de vaga](docs/mostrandoquandovagou.jpeg)
-![Quando entrou no sistema após confirmar horário vago, o que estava agendado antes some, o que estava esperando é confirmado e sobe para agenda, não aparenda pois os números são iguais para testes.](docs/quandofoiavisadoeconfirmou.png)
-![Pedindo para falar com atendente](docs/falarcomatendente.jpeg)
-![Mensagem no painel quando cliente quer falar com o atendente, botão "resolvido" que quando clicado, some o aviso de suporte do painel e "abrir whatsapp" que leva diretamente para o número de quem precisa de suporte.](docs/pediuajuda.png)
-![Configurações](docs/lista1config.png)
-![Configurações segunda parte](docs/lista2config.png)
-![Configurações terceira parte](docs/lista3config.png)
-![Mostando que os horários são editáveis nas configurações](docs/editandohorarios.png)
-![Mostrando setas que fazem editáveis as variáveis](docs/mostrandoquedademudar.png)
-![Fusos horários presentes nas configurações](docs/fusoshorarios.png)
-![Mostrando que as configurações conseguem ser salvas](docs/configssalvas.png)
+## Telas e fluxos
 
+Prints reais do sistema funcionando, com dados de teste.
+
+### Acesso
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/tela.inicial.png" alt="Tela inicial" width="420"><br><sub>Tela inicial</sub></td>
+    <td align="center"><img src="docs/login.png" alt="Tela de login" width="420"><br><sub>Login do painel</sub></td>
+  </tr>
+</table>
+
+### Painel do dono
+
+<p align="center">
+  <img src="docs/sem.ninguem.png" alt="Painel sem horários" width="820"><br>
+  <sub>Painel sem horários marcados e sem ninguém na lista de espera</sub>
+</p>
+
+### Agendar horário (cliente, pelo WhatsApp)
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/primeirasmensagens.jpeg" alt="Primeiras mensagens" width="230"><br><sub>Primeiras mensagens</sub></td>
+    <td align="center"><img src="docs/mostrandoalista.jpeg" alt="Menu em lista" width="230"><br><sub>Menu em lista</sub></td>
+    <td align="center"><img src="docs/mostrandodiasdeagendar.jpeg" alt="Dias para agendar" width="230"><br><sub>Dias em que o salão abre</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/mostrandohorariosdeagendar.jpeg" alt="Horários livres" width="230"><br><sub>Horários livres do dia</sub></td>
+    <td align="center"><img src="docs/quandoagendoua1vez.jpeg" alt="Agendamento confirmado" width="230"><br><sub>Agendamento confirmado</sub></td>
+    <td></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/quando.entra.1cliente.png" alt="Agendamento na Agenda do painel" width="820"><br>
+  <sub>O horário agendado aparece na Agenda do painel</sub>
+</p>
+
+### Ser avisado quando um horário vagar
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/mensagensdequandopediupravagar.jpeg" alt="Pedido de aviso" width="230"><br><sub>Cliente pede para ser avisado</sub></td>
+    <td align="center"><img src="docs/quandopediupraavisar.jpeg" alt="Horários ocupados" width="230"><br><sub>Horários ocupados do dia</sub></td>
+    <td align="center"><img src="docs/mensagemconfirmandoquevaiavisar.jpeg" alt="Confirmação do pedido de aviso" width="230"><br><sub>Confirmação do pedido</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/quandopediupraseravisado.png" alt="Lista de espera por horário" width="820"><br>
+  <sub>O pedido aparece na lista de espera do painel, com o horário desejado</sub>
+</p>
+
+### Cancelar e avisar quem estava esperando
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/cancelandohorario.jpeg" alt="Cancelando horário" width="230"><br><sub>Cliente cancela em Meus horários</sub></td>
+    <td align="center"><img src="docs/mostrandoquandovagou.jpeg" alt="Aviso de horário vago" width="230"><br><sub>Quem esperava recebe o aviso</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/quandofoiavisadoeconfirmou.png" alt="Horário confirmado após o aviso" width="820"><br>
+  <sub>Depois do SIM: o horário cancelado sai da Agenda e quem esperava é confirmado e passa para a Agenda. Nos prints os números de teste são iguais, por isso a Agenda parece não mudar.</sub>
+</p>
+
+### Falar com atendente
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/falarcomatendente.jpeg" alt="Pedido de atendimento" width="230"><br><sub>Cliente pede atendimento</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/pediuajuda.png" alt="Pedidos de ajuda no painel" width="820"><br>
+  <sub>O pedido aparece no painel, com o botão <b>Abrir WhatsApp</b> (abre a conversa com o cliente) e o botão <b>Resolvido</b> (remove o aviso)</sub>
+</p>
+
+### Configurações do estabelecimento
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/lista1config.png" alt="Configurações, parte 1" width="400"><br><sub>Configurações (1)</sub></td>
+    <td align="center"><img src="docs/lista2config.png" alt="Configurações, parte 2" width="400"><br><sub>Configurações (2)</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/lista3config.png" alt="Configurações, parte 3" width="400"><br><sub>Configurações (3)</sub></td>
+    <td align="center"><img src="docs/editandohorarios.png" alt="Editando os horários" width="400"><br><sub>Dias e horários de funcionamento editáveis</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/mostrandoquedademudar.png" alt="Campos numéricos editáveis" width="400"><br><sub>Duração, limites e janela da agenda editáveis</sub></td>
+    <td align="center"><img src="docs/fusoshorarios.png" alt="Fusos horários" width="400"><br><sub>Fuso horário do estabelecimento</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/configssalvas.png" alt="Configurações salvas" width="400"><br><sub>Configurações salvas</sub></td>
+    <td></td>
+  </tr>
+</table>
 
 ---
 
